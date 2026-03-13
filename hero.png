@@ -1,0 +1,142 @@
+import { useMemo } from 'react'
+import { getActiveRecruiters, getHireHistory } from '../data/loader'
+
+export default function Optimizer({ weekIdxs, onOpenProfile }) {
+  const all = useMemo(() => getActiveRecruiters(weekIdxs), [weekIdxs])
+  const sorted = [...all].sort((a, b) => b.hires - a.hires)
+  const top3 = sorted.slice(0, 3)
+  const n = all.length || 1
+
+  const teamAvg = {
+    talkp: +(all.reduce((s, r) => s + r.talkp, 0) / n).toFixed(1),
+    ngfRate: +(all.reduce((s, r) => s + r.ngfRate, 0) / n).toFixed(1),
+    huRate: +(all.reduce((s, r) => s + r.huRate, 0) / n).toFixed(1),
+    hireRate: +(all.reduce((s, r) => s + r.hireRate, 0) / n).toFixed(1),
+    confRate: +(all.reduce((s, r) => s + r.confRate, 0) / n).toFixed(1),
+  }
+
+  const metrics = [
+    { k: 'talkp', l: 'Talk %', lowerBetter: false },
+    { k: 'ngfRate', l: 'NGF Rate %', lowerBetter: true },
+    { k: 'huRate', l: 'HU Rate %', lowerBetter: true },
+    { k: 'hireRate', l: 'Hire Rate %', lowerBetter: false },
+    { k: 'confRate', l: 'Confirm Rate %', lowerBetter: false },
+  ]
+
+  // Quartile color
+  const colStats = {
+    hireRate: [...all].sort((a, b) => b.hireRate - a.hireRate),
+    callsPerHire: [...all].sort((a, b) => a.callsPerHire - b.callsPerHire),
+    ngfRate: [...all].sort((a, b) => a.ngfRate - b.ngfRate),
+    huRate: [...all].sort((a, b) => a.huRate - b.huRate),
+    confRate: [...all].sort((a, b) => b.confRate - a.confRate),
+  }
+  const q1 = Math.floor(all.length * 0.25)
+  const q3 = Math.floor(all.length * 0.75)
+  function qColor(col, r) {
+    const idx = colStats[col]?.findIndex(x => x.name === r.name) ?? -1
+    if (idx <= q1) return 'var(--green)'
+    if (idx >= q3) return 'var(--red)'
+    return 'var(--gold)'
+  }
+
+  // Flags
+  const flags = []
+  all.forEach(r => {
+    if (r.contacts > 300 && r.hireRate < 4)
+      flags.push({ name: r.name, msg: `High contacts (${r.contacts}) but low hire rate (${r.hireRate}%) — conversion issue`, color: 'var(--orange)' })
+    if (r.ngfRate > 40)
+      flags.push({ name: r.name, msg: `High NGF rate (${r.ngfRate}%) — lead quality or pitch issue`, color: 'var(--red)' })
+    if (r.confRate < 20 && r.sch > 10)
+      flags.push({ name: r.name, msg: `Low confirmation rate (${r.confRate}%) — follow-through needed`, color: 'var(--purple)' })
+    const hist = getHireHistory(r.name)
+    const h4 = hist[4] ?? 0, h5 = hist[5] ?? 0
+    if (h4 > 0 && (h4 - h5) / h4 > 0.3)
+      flags.push({ name: r.name, msg: `Hire drop last 2 weeks: ${h4} → ${h5} (>${Math.round((h4-h5)/h4*100)}% decline)`, color: 'var(--red)' })
+    if (r.hires > 10 && r.confRate < 15)
+      flags.push({ name: r.name, msg: `Strong hirer (${r.hires}) but low confirm rate — risk of no-shows`, color: 'var(--orange)' })
+  })
+
+  return (
+    <div>
+      <div className="section-title">Optimization Hub</div>
+
+      {/* High Performer DNA */}
+      <div className="card mb-16">
+        <div className="card-title">High Performer DNA — Top 3 vs Team Average</div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Metric</th><th style={{ color: 'var(--gold)' }}>Top 3 Avg</th><th>Team Avg</th><th>Difference</th></tr>
+            </thead>
+            <tbody>
+              {metrics.map(m => {
+                const topAvg = +(top3.reduce((s, r) => s + r[m.k], 0) / Math.max(top3.length, 1)).toFixed(1)
+                const diff = (topAvg - teamAvg[m.k]).toFixed(1)
+                const better = m.lowerBetter ? diff < 0 : diff > 0
+                return (
+                  <tr key={m.k}>
+                    <td>{m.l}</td>
+                    <td style={{ color: 'var(--gold)', fontWeight: 700 }}>{topAvg}%</td>
+                    <td>{teamAvg[m.k]}%</td>
+                    <td style={{ color: better ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>
+                      {diff > 0 ? '+' : ''}{diff}%
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Benchmarks */}
+      <div className="card mb-16">
+        <div className="card-title">Efficiency Benchmarks (color = quartile)</div>
+        <div style={{ fontSize: 10, color: 'var(--muted)', marginBottom: 8 }}>
+          <span style={{ color: 'var(--green)', marginRight: 8 }}>■ Top quartile</span>
+          <span style={{ color: 'var(--gold)', marginRight: 8 }}>■ Middle</span>
+          <span style={{ color: 'var(--red)' }}>■ Bottom quartile</span>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Recruiter</th><th>Hires</th><th>Hire Rate %</th>
+                <th>Calls/Hire ↓</th><th>NGF Rate</th><th>HU Rate</th><th>Confirm %</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map(r => (
+                <tr key={r.name}>
+                  <td className="name-link" onClick={() => onOpenProfile(r.name)}>{r.name}</td>
+                  <td className="fw-bold">{r.hires}</td>
+                  <td style={{ color: qColor('hireRate', r), fontWeight: 600 }}>{r.hireRate}%</td>
+                  <td style={{ color: qColor('callsPerHire', r), fontWeight: 600 }}>{r.callsPerHire}</td>
+                  <td style={{ color: qColor('ngfRate', r), fontWeight: 600 }}>{r.ngfRate}%</td>
+                  <td style={{ color: qColor('huRate', r), fontWeight: 600 }}>{r.huRate}%</td>
+                  <td style={{ color: qColor('confRate', r), fontWeight: 600 }}>{r.confRate}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Flags */}
+      <div className="card">
+        <div className="card-title">Opportunity Flags</div>
+        {flags.length === 0
+          ? <div className="text-muted">No flags detected for selected period.</div>
+          : flags.map((f, i) => (
+            <div key={i} className="flag-card" style={{ borderColor: f.color }}>
+              <span className="name-link" style={{ color: f.color }} onClick={() => onOpenProfile(f.name)}>
+                {f.name}
+              </span>{' '}— {f.msg}
+            </div>
+          ))
+        }
+      </div>
+    </div>
+  )
+}
